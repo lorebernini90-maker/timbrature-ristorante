@@ -808,7 +808,21 @@ function dipendentiPerLogin() {
   const sede = getSedeDispositivo();
   const tutti = getDipendentiAttivi();
   if(!sede || window._loginMostraTutti) return tutti;
-  return tutti.filter(d => !d.sede || d.sede === sede);
+  return tutti.filter(d => !d.sede || sediDip(d).includes(sede));
+}
+// Sedi in cui un dipendente puo' timbrare: sede principale + sediExtra (multi-sede).
+function sediDip(dip) {
+  const out = [];
+  if(dip?.sede) out.push(dip.sede);
+  if(Array.isArray(dip?.sediExtra)) dip.sediExtra.forEach(s=>{ if(SEDI.includes(s) && !out.includes(s)) out.push(s); });
+  return out;
+}
+// Sede da registrare sulla timbratura: quella del tablet, se il dipendente e' abilitato li'
+// (o non ha sede); altrimenti la sua sede principale.
+function sedeTimbratura(dip) {
+  const sd = getSedeDispositivo();
+  if(sd && (!dip?.sede || sediDip(dip).includes(sd))) return sd;
+  return dip?.sede || sd || SEDI[0];
 }
 window.impostaSedeDispositivo = function(s) {
   setSedeDispositivo(s);
@@ -1846,7 +1860,8 @@ Vuoi inserire comunque (i turni esistenti restano)?`)) return;
     const matricolaRaw=document.getElementById("md-matricola")?.value;
     const matricola=matricolaRaw!==undefined&&matricolaRaw!==""?parseInt(matricolaRaw,10)||null:null;
     const sede=document.getElementById("md-sede")?.value||null;
-    const dati={nome,tipo,tariffaOraria:tariffa,sogliaOre:soglia,monteFerie:monteFerieManuale||null,feriePregresse,montePermessi,permessiPregressi,oreSett,pin:pinFinale,attivo,supervisore,fineContratto:fineContratto||null,email:email||null,telefono:telefono||null,dataAssunzione:dataAssunzione||null,livello:livello||null,matricola,sede};
+    const sediExtra=[...document.querySelectorAll(".md-sede-extra:checked")].map(c=>c.value).filter(s=>s!==sede);
+    const dati={nome,tipo,tariffaOraria:tariffa,sogliaOre:soglia,monteFerie:monteFerieManuale||null,feriePregresse,montePermessi,permessiPregressi,oreSett,pin:pinFinale,attivo,supervisore,fineContratto:fineContratto||null,email:email||null,telefono:telefono||null,dataAssunzione:dataAssunzione||null,livello:livello||null,matricola,sede,sediExtra};
     if(state.modaleDip.mode==="modifica"){
       const id=state.modaleDip.dip.id;
       await updateDoc(doc(db,"dipendenti",id),dati);
@@ -2214,8 +2229,8 @@ function renderDipTimbra(dip) {
       `:`
       <!-- NESSUN TURNO APERTO: mostra entrata -->
       ${!hasAssenzaOggi?`
-      ${dip.sede?`<div style="font-size:12px;color:#0369a1;background:#e0f2fe;border-radius:6px;padding:4px 10px;display:inline-block;margin-bottom:12px">📍 ${dip.sede}</div>`:""}
-      <input type="hidden" id="inp-sede-entrata" value="${dip.sede||getSedeDispositivo()||SEDI[0]}">
+      ${sedeTimbratura(dip)?`<div style="font-size:12px;color:#0369a1;background:#e0f2fe;border-radius:6px;padding:4px 10px;display:inline-block;margin-bottom:12px">📍 ${sedeTimbratura(dip)}</div>`:""}
+      <input type="hidden" id="inp-sede-entrata" value="${sedeTimbratura(dip)}">
       <div style="margin-bottom:14px">
         <label>Ora entrata <span style="font-weight:400;color:#9ca3af;text-transform:none;letter-spacing:0">(modifica se hai dimenticato di timbrare)</span></label>
         <input type="time" id="inp-ora-entrata" value="${ora}">
@@ -4119,6 +4134,7 @@ function renderAdminDipendenti() {
 
             ${d.pin?`<span class="badge badge-green">🔒 PIN</span>`:""}
             ${d.sede?`<span class="badge" style="background:#e0f2fe;color:#0369a1">📍 ${d.sede}</span>`:`<span class="badge" style="background:var(--amber-l);color:#92400e">📍 sede n/d</span>`}
+            ${(d.sediExtra||[]).filter(s=>s!==d.sede&&SEDI.includes(s)).length?`<span class="badge" style="background:#f0f9ff;color:#0369a1;border:1px dashed #7dd3fc">➕ ${(d.sediExtra||[]).filter(s=>s!==d.sede&&SEDI.includes(s)).join(", ")}</span>`:""}
             ${d.livello?`<span class="badge" style="background:var(--purple-l);color:var(--purple)">Liv. ${d.livello}</span>`:""}
             ${d.dataAssunzione?`<span style="font-size:11px;color:var(--slate)">📅 ${d.dataAssunzione} (${anniAnzianita(d.dataAssunzione)}a, ${scattiMaturati(d.dataAssunzione)}/6 scatti)</span>`:`<span style="font-size:11px;color:var(--amber-d)">⚠️ data ass. mancante</span>`}
             ${d.email?`<span style="font-size:11px;color:var(--slate)">✉️ ${d.email}</span>`:""}
@@ -4167,6 +4183,9 @@ function renderModaleDip() {
           <div><label>Sede</label>
             <select id="md-sede">${["",...SEDI].map(s=>`<option value="${s}"${(d.sede||"")===s?" selected":""}>${s||"— non assegnata —"}</option>`).join("")}</select>
           </div>
+          ${SEDI.length>1?`<div><label>Può timbrare anche in <span style="font-weight:400;color:#9ca3af;font-size:11px">— oltre alla sede principale</span></label>
+            <div style="display:flex;flex-wrap:wrap;gap:6px 14px;padding-top:4px">${SEDI.map(s=>`<label style="display:flex;align-items:center;gap:5px;margin:0;font-weight:500;text-transform:none;letter-spacing:0;cursor:pointer"><input type="checkbox" class="md-sede-extra" value="${s}" ${(d.sediExtra||[]).includes(s)?"checked":""}> ${s}</label>`).join("")}</div>
+          </div>`:""}
           <div><label>
             <span class="tooltip-wrap">Costo orario azienda (€/h)
               <span class="tooltip-icon">?</span>

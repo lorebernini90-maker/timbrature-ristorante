@@ -822,6 +822,8 @@ function sediDip(dip) {
 function sedeTimbratura(dip) {
   const sd = getSedeDispositivo();
   if(sd && (!dip?.sede || sediDip(dip).includes(sd))) return sd;
+  // Telefono personale senza sede impostata: ultima sede scelta dal dipendente.
+  try { const u = localStorage.getItem("timbro_ultima_sede_"+dip?.id); if(u && sediDip(dip).includes(u)) return u; } catch(e) {}
   return dip?.sede || sd || SEDI[0];
 }
 window.impostaSedeDispositivo = function(s) {
@@ -1671,7 +1673,8 @@ document.addEventListener("click", async function(e) {
     const ora=document.getElementById("inp-ora-entrata")?.value||oraNow();
     const sede=document.getElementById("inp-sede-entrata")?.value||SEDI[0];
     const dataEntrata=dataTurnoEntrata(ora);
-    if(!confirm(`Confermi entrata alle ${ora} del ${dataEntrata.split("-").reverse().join("/")}?`))return;
+    if(!confirm(`Confermi entrata alle ${ora} del ${dataEntrata.split("-").reverse().join("/")}${sediDip(dip).length>1?` a ${sede}`:""}?`))return;
+    try { localStorage.setItem("timbro_ultima_sede_"+dip.id, sede); } catch(e) {}
     const _newTimb704 = await addDoc(collection(db,"timbrature"),{dipendenteId:dip.id,data:dataEntrata,tipo:"lavoro",entrata:ora,uscita:null,pausa:0,calcolo:null,sede,aperto:true});
     state.timbrature.push({id:_newTimb704.id,dipendenteId:dip.id,data:dataEntrata,tipo:"lavoro",entrata:ora,uscita:null,pausa:0,calcolo:null,sede,aperto:true});
     alert(`✅ Entrata registrata alle ${ora}`);
@@ -2229,8 +2232,12 @@ function renderDipTimbra(dip) {
       `:`
       <!-- NESSUN TURNO APERTO: mostra entrata -->
       ${!hasAssenzaOggi?`
+      ${sediDip(dip).length>1?`<div style="margin-bottom:14px">
+        <label>📍 Dove sei?</label>
+        <select id="inp-sede-entrata" style="font-weight:600">${sediDip(dip).map(s=>`<option value="${s}"${s===sedeTimbratura(dip)?" selected":""}>${s}</option>`).join("")}</select>
+      </div>`:`
       ${sedeTimbratura(dip)?`<div style="font-size:12px;color:#0369a1;background:#e0f2fe;border-radius:6px;padding:4px 10px;display:inline-block;margin-bottom:12px">📍 ${sedeTimbratura(dip)}</div>`:""}
-      <input type="hidden" id="inp-sede-entrata" value="${sedeTimbratura(dip)}">
+      <input type="hidden" id="inp-sede-entrata" value="${sedeTimbratura(dip)}">`}
       <div style="margin-bottom:14px">
         <label>Ora entrata <span style="font-weight:400;color:#9ca3af;text-transform:none;letter-spacing:0">(modifica se hai dimenticato di timbrare)</span></label>
         <input type="time" id="inp-ora-entrata" value="${ora}">
